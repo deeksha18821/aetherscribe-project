@@ -1,0 +1,119 @@
+services:
+  # =========================================================================
+  # 1. PostgreSQL Database Service
+  # =========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: aetherscribe-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aetherscribe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aetherscribe_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-aetherscribe_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aetherscribe} -d ${POSTGRES_DB:-aetherscribe_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - aetherscribe-network
+
+  # =========================================================================
+  # 2. Python FastAPI AI & NLP Microservice
+  # =========================================================================
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: aetherscribe-ai-service
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8000
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      OPENAI_API_KEY: ${AI_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://127.0.0.1:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - aetherscribe-network
+
+  # =========================================================================
+  # 3. Node.js Express Backend Service
+  # =========================================================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: aetherscribe-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    environment:
+      PORT: 5000
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-aetherscribe}:${POSTGRES_PASSWORD:-aetherscribe_pass}@postgres:5432/${POSTGRES_DB:-aetherscribe_db}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-aetherscribe_super_secret_jwt_key_2026}
+      AI_SERVICE_URL: http://ai-service:8000
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-fallback}
+      SPEECH_API_KEY: ${SPEECH_API_KEY:-}
+      SPEECH_MODEL: ${SPEECH_MODEL:-whisper-1}
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://127.0.0.1:5000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - aetherscribe-network
+
+  # =========================================================================
+  # 4. React Frontend Web Application (Nginx)
+  # =========================================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: aetherscribe-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - aetherscribe-network
+
+# ===========================================================================
+# Volumes & Networks
+# ===========================================================================
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  aetherscribe-network:
+    driver: bridge

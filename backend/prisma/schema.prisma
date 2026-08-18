@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(uuid())
+  name         String
+  email        String         @unique
+  passwordHash String
+  role         String         @default("DOCTOR") // DOCTOR | ADMIN
+  isActive     Boolean        @default(true)
+  specialty    String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  consultations Consultation[]
+  auditLogs    AuditLog[]
+}
+
+model Patient {
+  id             String         @id @default(uuid())
+  patientCode    String         @unique
+  name           String
+  dateOfBirth    DateTime
+  age            Int
+  gender         String
+  phone          String?
+  email          String?
+  bloodGroup     String?
+  allergies      String?
+  medicalHistory String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  consultations  Consultation[]
+  alerts         Alert[]
+
+  @@index([patientCode])
+  @@index([name])
+}
+
+model Consultation {
+  id               String             @id @default(uuid())
+  patientId        String
+  doctorId         String
+  consultationDate DateTime           @default(now())
+  inputType        String             @default("TEXT") // TEXT | VOICE
+  rawText          String?
+  transcript       String?
+  status           String             @default("DRAFT") // DRAFT | COMPLETED | ARCHIVED
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  patient          Patient            @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor           User               @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  clinicalSummary  ClinicalSummary?
+  soapReport       SOAPReport?
+  alerts           Alert[]
+
+  @@index([patientId])
+  @@index([doctorId])
+}
+
+model ClinicalSummary {
+  id             String       @id @default(uuid())
+  consultationId String       @unique
+  summary        String
+  entities       String?      // Stored as JSON string
+  createdAt      DateTime     @default(now())
+
+  consultation   Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+}
+
+model SOAPReport {
+  id             String       @id @default(uuid())
+  consultationId String       @unique
+  subjective     String
+  objective      String
+  assessment     String
+  plan           String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  consultation   Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+}
+
+model Alert {
+  id             String        @id @default(uuid())
+  patientId      String
+  consultationId String?
+  type           String
+  severity       String        @default("MEDIUM") // LOW | MEDIUM | HIGH | CRITICAL
+  message        String
+  isRead         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  patient        Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  consultation   Consultation? @relation(fields: [consultationId], references: [id], onDelete: SetNull)
+
+  @@index([patientId])
+  @@index([isRead])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String
+  action    String
+  entity    String
+  entityId  String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+}
